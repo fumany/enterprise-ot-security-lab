@@ -21,10 +21,11 @@ COPY configs/frr/fw-core/daemons /etc/frr/daemons
 COPY configs/frr/fw-core/vtysh.conf /etc/frr/vtysh.conf
 COPY configs/frr/fw-core/frr.conf /etc/frr/frr.conf.template
 COPY docker/firewall/entrypoint.sh /usr/local/bin/firewall-entrypoint.sh
-COPY docker/firewall/kmsg_logger.py /opt/lab/kmsg_logger.py
+COPY docker/firewall/drop_logger.py /opt/lab/drop_logger.py
+COPY docker/firewall/ensure_drop_log.py /opt/lab/ensure_drop_log.py
 
 RUN chown frr:frr /etc/frr/daemons /etc/frr/vtysh.conf \
     && chmod 0640 /etc/frr/daemons /etc/frr/vtysh.conf \
-    && chmod 0755 /usr/local/bin/firewall-entrypoint.sh /opt/lab/kmsg_logger.py
+    && chmod 0755 /usr/local/bin/firewall-entrypoint.sh /opt/lab/drop_logger.py /opt/lab/ensure_drop_log.py
 
 ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/firewall-entrypoint.sh"]

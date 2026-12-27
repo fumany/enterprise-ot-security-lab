@@ -2,7 +2,8 @@ FROM jasonish/suricata:8.0.9
 
 USER root
 
-RUN mkdir -p /etc/suricata/rules /var/log/lab
+RUN mkdir -p /etc/suricata/rules /var/log/lab \
+    && (command -v ip >/dev/null || microdnf install -y iproute || yum install -y iproute || true)
 
 COPY configs/suricata/suricata.yaml /etc/suricata/suricata.yaml.template
 COPY configs/suricata/local.rules /etc/suricata/rules/local.rules

@@ -1,49 +1,71 @@
-#!/bin/bash
-set -euo pipefail
+#!/bin/sh
+set -eu
 
-iface_for() {
-    local ip="$1"
-    ip -o -4 addr show | awk -v ip="$ip" '$4 ~ ("^" ip "/") {print $2; exit}'
-}
+# Suricata shares fw-core's network namespace (compose network_mode: service:fw-core),
+# so it inspects packets on every firewall zone interface as traffic is forwarded/dropped.
 
-wait_for_addr() {
-    local ip="$1"
-    local i=0
-    while [ "$i" -lt 50 ]; do
-        if ip -o -4 addr show | grep -q " ${ip}/"; then
+wait_for_ifaces() {
+    i=0
+    while [ "$i" -lt 60 ]; do
+        count="$(ip -o link show 2>/dev/null | awk -F': ' '$2 != "lo" {print $2}' | sed 's/@.*//' | wc -l | tr -d ' ')"
+        if [ "$count" -ge 5 ]; then
             return 0
         fi
         i=$((i + 1))
-        sleep 0.2
+        sleep 0.5
     done
-    echo "suricata timed out waiting for $ip" >&2
-    ip -o -4 addr show >&2 || true
+    echo "suricata: timed out waiting for fw-core interfaces" >&2
+    ip -o link show >&2 || true
     exit 1
 }
 
-for addr in 10.0.10.20 10.0.20.20 10.0.30.20 10.0.40.20 10.0.50.10; do
-    wait_for_addr "$addr"
-done
+wait_for_ifaces
 
-IFACE_EXT="$(iface_for 10.0.10.20)"
-IFACE_DMZ="$(iface_for 10.0.20.20)"
-IFACE_CORP="$(iface_for 10.0.30.20)"
-IFACE_OT="$(iface_for 10.0.40.20)"
-IFACE_MGMT="$(iface_for 10.0.50.10)"
-
-mkdir -p /var/log/lab /etc/suricata/rules
-sed \
-    -e "s/IFACE_EXT/${IFACE_EXT}/" \
-    -e "s/IFACE_DMZ/${IFACE_DMZ}/" \
-    -e "s/IFACE_CORP/${IFACE_CORP}/" \
-    -e "s/IFACE_OT/${IFACE_OT}/" \
-    -e "s/IFACE_MGMT/${IFACE_MGMT}/" \
-    /etc/suricata/suricata.yaml.template > /etc/suricata/suricata.yaml
-
-# classification/reference files live next to the stock config
-if [ -f /usr/share/suricata/classification.config ] && [ ! -s /etc/suricata/classification.config ]; then
-    cp /usr/share/suricata/classification.config /etc/suricata/classification.config || true
+IFACES="$(ip -o link show | awk -F': ' '$2 != "lo" {print $2}' | sed 's/@.*//' | sort -u)"
+if [ -z "$IFACES" ]; then
+    echo "suricata: no capture interfaces found" >&2
+    exit 1
 fi
 
-echo "suricata listening on ${IFACE_EXT} ${IFACE_DMZ} ${IFACE_CORP} ${IFACE_OT} ${IFACE_MGMT}"
+mkdir -p /var/log/lab /etc/suricata/rules
+if [ -f /usr/share/suricata/classification.config ]; then
+    cp /usr/share/suricata/classification.config /etc/suricata/classification.config
+fi
+if [ -f /usr/share/suricata/reference.config ]; then
+    cp /usr/share/suricata/reference.config /etc/suricata/reference.config
+fi
+touch /etc/suricata/threshold.config
+if [ ! -s /etc/suricata/classification.config ]; then
+    printf '%s\n' \
+      'config classification: attempted-recon,Attempted Information Leak,2' \
+      'config classification: attempted-admin,Attempted Administrator Privilege Gain,1' \
+      > /etc/suricata/classification.config
+fi
+
+AF_PACKET_FILE="$(mktemp)"
+CLUSTER=90
+for iface in $IFACES; do
+    CLUSTER=$((CLUSTER + 1))
+    cat >> "$AF_PACKET_FILE" <<EOF
+  - interface: ${iface}
+    cluster-id: ${CLUSTER}
+    cluster-type: cluster_flow
+    defrag: yes
+    use-mmap: yes
+    tpacket-v3: yes
+EOF
+done
+
+# Replace the AF_PACKET_INTERFACES marker with the generated block.
+awk -v blockfile="$AF_PACKET_FILE" '
+  $0 == "AF_PACKET_INTERFACES" {
+    while ((getline line < blockfile) > 0) print line
+    close(blockfile)
+    next
+  }
+  { print }
+' /etc/suricata/suricata.yaml.template > /etc/suricata/suricata.yaml
+rm -f "$AF_PACKET_FILE"
+
+echo "suricata listening on: $(echo "$IFACES" | tr '\n' ' ')"
 exec suricata -c /etc/suricata/suricata.yaml --af-packet -vv

@@ -75,36 +75,7 @@ logging:
         filename: /var/log/lab/suricata.log
 
 af-packet:
-  - interface: IFACE_EXT
-    cluster-id: 91
-    cluster-type: cluster_flow
-    defrag: yes
-    use-mmap: yes
-    tpacket-v3: yes
-  - interface: IFACE_DMZ
-    cluster-id: 92
-    cluster-type: cluster_flow
-    defrag: yes
-    use-mmap: yes
-    tpacket-v3: yes
-  - interface: IFACE_CORP
-    cluster-id: 93
-    cluster-type: cluster_flow
-    defrag: yes
-    use-mmap: yes
-    tpacket-v3: yes
-  - interface: IFACE_OT
-    cluster-id: 94
-    cluster-type: cluster_flow
-    defrag: yes
-    use-mmap: yes
-    tpacket-v3: yes
-  - interface: IFACE_MGMT
-    cluster-id: 95
-    cluster-type: cluster_flow
-    defrag: yes
-    use-mmap: yes
-    tpacket-v3: yes
+AF_PACKET_INTERFACES
 
 app-layer:
   protocols:

@@ -8,6 +8,7 @@ import json
 import re
 import shutil
 import subprocess
+import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Iterable
@@ -410,14 +411,22 @@ def run_live() -> Report:
 
     report.add(Finding("LIVE-STACK", "Docker lab is running", "PASS", "required containers are up", "info"))
 
-    ospf = _compose_exec("fw-core", ["vtysh", "-c", "show ip ospf neighbor"])
-    ospf_ok = ospf.returncode == 0 and "Full" in ospf.stdout
+    ospf_ok = False
+    ospf_detail = "no OSPF neighbor output"
+    # Unicast OSPF can still take a few hello intervals after boot; retry briefly.
+    for _ in range(20):
+        ospf = _compose_exec("fw-core", ["vtysh", "-c", "show ip ospf neighbor"])
+        ospf_detail = (ospf.stdout or ospf.stderr).strip() or ospf_detail
+        if ospf.returncode == 0 and "Full" in ospf.stdout:
+            ospf_ok = True
+            break
+        time.sleep(2)
     report.add(
         Finding(
             "LIVE-OSPF",
             "OSPF adjacency between fw-core and corp-router",
             "PASS" if ospf_ok else "FAIL",
-            ospf.stdout.strip() or ospf.stderr.strip() or "no OSPF neighbor output",
+            ospf_detail,
         )
     )
 

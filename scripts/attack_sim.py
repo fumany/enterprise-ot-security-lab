@@ -27,8 +27,22 @@ def show_tail(path: Path, lines: int = 12) -> None:
         print("(no file yet)")
         return
     content = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    if not content:
+        print("(empty)")
+        return
     for line in content[-lines:]:
         print(line)
+
+
+def wait_for_log_signal(path: Path, needles: list[str], timeout: float = 20.0) -> bool:
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        if path.exists():
+            text = path.read_text(encoding="utf-8", errors="replace")
+            if any(needle in text for needle in needles):
+                return True
+        time.sleep(1)
+    return False
 
 
 def main() -> int:
@@ -89,13 +103,24 @@ def main() -> int:
     print((brute.stdout or brute.stderr).strip())
 
     print("\n[4/4] wait for IDS / firewall log flush")
-    time.sleep(3)
+    drops = LOGS / "firewall-drops.log"
+    fast = LOGS / "suricata-fast.log"
+    drops_ok = wait_for_log_signal(drops, ["NFT-DROP", "NFT-READY"], timeout=15)
+    fast_ok = wait_for_log_signal(
+        fast,
+        ["OT-LAB", "Unauthorized Modbus", "port scan", "SSH brute"],
+        timeout=20,
+    )
+    if not drops_ok:
+        print("warning: firewall-drops.log has no drop/ready markers yet", file=sys.stderr)
+    if not fast_ok:
+        print("warning: suricata-fast.log has no OT-LAB alerts yet", file=sys.stderr)
 
-    show_tail(LOGS / "suricata-fast.log")
-    show_tail(LOGS / "firewall-drops.log")
+    show_tail(fast)
+    show_tail(drops)
     show_tail(LOGS / "syslog.log")
     print("\nAttack simulation complete. Inspect ./logs for full output.")
-    return 0
+    return 0 if drops_ok else 1
 
 
 if __name__ == "__main__":

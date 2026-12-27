@@ -209,35 +209,26 @@ services:
       fw-core:
         condition: service_started
 
+  # IDS tap shares fw-core's network namespace so it sees every zone interface
+  # as packets are forwarded or dropped (reliable on Docker Desktop / Colima).
   suricata:
     build:
       context: .
       dockerfile: docker/suricata/Dockerfile
     container_name: suricata
-    hostname: suricata
+    network_mode: "service:fw-core"
     cap_add:
       - NET_ADMIN
       - NET_RAW
       - SYS_NICE
     volumes:
       - ./logs:/var/log/lab
-    networks:
-      mgmt_net:
-        ipv4_address: 10.0.50.10
-      external_net:
-        ipv4_address: 10.0.10.20
-      dmz_net:
-        ipv4_address: 10.0.20.20
-      corp_net:
-        ipv4_address: 10.0.30.20
-      ot_net:
-        ipv4_address: 10.0.40.20
     depends_on:
       fw-core:
-        condition: service_started
+        condition: service_healthy
     healthcheck:
       test: ["CMD-SHELL", "pidof suricata >/dev/null"]
       interval: 10s
       timeout: 5s
       retries: 18
-      start_period: 20s
+      start_period: 25s

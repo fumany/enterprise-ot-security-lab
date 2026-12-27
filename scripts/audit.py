@@ -372,27 +372,41 @@ def _compose_exec(service: str, command: list[str], timeout: float = 20.0) -> su
     return _run([*COMPOSE, "exec", "-T", service, *command], timeout=timeout)
 
 
-def _tcp_connect(service: str, host: str, port: int, timeout: float = 3.0) -> bool:
+def _tcp_connect(service: str, host: str, port: int, timeout: float = 3.0) -> bool | None:
+    """Return None when the probe could not establish a trustworthy result."""
     script = (
-        "import socket,sys\n"
-        f"s=socket.socket(); s.settimeout({timeout})\n"
+        "import socket\n"
+        f"s=socket.socket(); s.settimeout({timeout!r})\n"
         "try:\n"
         f"    s.connect(({host!r}, {port}))\n"
-        "except Exception:\n"
-        "    sys.exit(1)\n"
+        "except (TimeoutError, ConnectionRefusedError):\n"
+        "    print('PROBE_BLOCKED')\n"
+        "except OSError as exc:\n"
+        "    print('probe error:', exc)\n"
+        "    raise SystemExit(2)\n"
         "else:\n"
-        "    sys.exit(0)\n"
+        "    print('PROBE_CONNECTED')\n"
+        "finally:\n"
+        "    s.close()\n"
     )
-    result = _compose_exec(service, ["python3", "-c", script], timeout=timeout + 8)
-    return result.returncode == 0
+    try:
+        result = _compose_exec(service, ["python3", "-c", script], timeout=timeout + 8)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if result.returncode != 0:
+        return None
+    return {"PROBE_CONNECTED": True, "PROBE_BLOCKED": False}.get(result.stdout.strip())
 
 
 def lab_running() -> bool:
     if not shutil.which("docker"):
         return False
-    result = _run([*COMPOSE, "ps", "--status", "running", "--format", "{{.Name}}"], timeout=15)
+    try:
+        result = _run([*COMPOSE, "ps", "--status", "running", "--services"], timeout=15)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
     names = set(result.stdout.split())
-    return {"fw-core", "plc", "hmi", "corp-ws", "attacker"}.issubset(names)
+    return result.returncode == 0 and {"fw-core", "plc", "hmi", "corp-ws", "attacker"}.issubset(names)
 
 
 def run_live() -> Report:
@@ -470,37 +484,23 @@ def run_live() -> Report:
         )
     )
 
-    corp_blocked = not _tcp_connect("corp-ws", "10.0.40.10", 502)
-    report.add(
-        Finding(
-            "LIVE-CORP-OT-BLOCK",
-            "Corporate IT direct connection to the PLC is blocked",
-            "PASS" if corp_blocked else "FAIL",
-            "TCP/502 from corp-ws to PLC timed out or was rejected"
-            if corp_blocked
-            else "corp-ws reached PLC:502",
-        )
-    )
-
-    ext_ot_blocked = not _tcp_connect("attacker", "10.0.40.10", 502)
-    report.add(
-        Finding(
-            "LIVE-EXT-OT-BLOCK",
-            "External host direct connection to the PLC is blocked",
-            "PASS" if ext_ot_blocked else "FAIL",
-            "attacker cannot reach PLC:502" if ext_ot_blocked else "attacker reached PLC:502",
-        )
-    )
-
-    ext_corp_blocked = not _tcp_connect("attacker", "10.0.30.10", 22)
-    report.add(
-        Finding(
-            "LIVE-EXT-CORP-BLOCK",
-            "External host direct connection to corporate IT is blocked",
-            "PASS" if ext_corp_blocked else "FAIL",
-            "attacker cannot reach corp-ws:22" if ext_corp_blocked else "attacker reached corp-ws:22",
-        )
-    )
+    blocked_checks = [
+        ("LIVE-CORP-OT-BLOCK", "Corporate IT direct connection to the PLC is blocked",
+         "corp-ws", "10.0.40.10", 502),
+        ("LIVE-EXT-OT-BLOCK", "External host direct connection to the PLC is blocked",
+         "attacker", "10.0.40.10", 502),
+        ("LIVE-EXT-CORP-BLOCK", "External host direct connection to corporate IT is blocked",
+         "attacker", "10.0.30.10", 22),
+    ]
+    for check_id, title, service, host, port in blocked_checks:
+        connected = _tcp_connect(service, host, port)
+        if connected is None:
+            detail = f"Probe failed or returned no valid result: {service} -> {host}:{port}"
+        elif connected:
+            detail = f"Unexpected connection: {service} -> {host}:{port}"
+        else:
+            detail = f"Connection timed out or was refused: {service} -> {host}:{port}"
+        report.add(Finding(check_id, title, "PASS" if connected is False else "FAIL", detail))
     return report
 
 

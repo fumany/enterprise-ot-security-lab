@@ -1,0 +1,23 @@
+# Local detection rules for the Enterprise + OT lab.
+# Thresholds are intentionally low so `make attack-sim` produces visible alerts.
+
+# Unauthorized Modbus TCP from non-DMZ sources toward the PLC
+alert tcp 10.0.10.0/24 any -> 10.0.40.10 502 (msg:"OT-LAB Unauthorized Modbus TCP from external zone"; classtype:attempted-admin; sid:1000001; rev:1;)
+alert tcp 10.0.30.0/24 any -> 10.0.40.10 502 (msg:"OT-LAB Unauthorized Modbus TCP from corporate IT"; classtype:attempted-admin; sid:1000002; rev:1;)
+alert tcp 10.0.50.0/24 any -> 10.0.40.10 502 (msg:"OT-LAB Unauthorized Modbus TCP from management zone"; classtype:attempted-admin; sid:1000003; rev:1;)
+
+# Modbus write function codes (app-layer). Writes from anyone other than the HMI are hostile.
+alert modbus !10.0.20.10 any -> 10.0.40.10 502 (msg:"OT-LAB Modbus write/access from non-HMI source"; modbus: function 5; sid:1000010; rev:1;)
+alert modbus !10.0.20.10 any -> 10.0.40.10 502 (msg:"OT-LAB Modbus write multiple coils from non-HMI source"; modbus: function 15; sid:1000011; rev:1;)
+alert modbus !10.0.20.10 any -> 10.0.40.10 502 (msg:"OT-LAB Modbus write single register from non-HMI source"; modbus: function 6; sid:1000012; rev:1;)
+alert modbus !10.0.20.10 any -> 10.0.40.10 502 (msg:"OT-LAB Modbus write multiple registers from non-HMI source"; modbus: function 16; sid:1000013; rev:1;)
+
+# Cross-zone reconnaissance / SYN scans
+alert tcp any any -> 10.0.20.0/24 any (msg:"OT-LAB Possible port scan against DMZ"; flags:S; threshold: type both, track by_src, count 15, seconds 10; classtype:attempted-recon; sid:1000020; rev:1;)
+alert tcp any any -> 10.0.30.0/24 any (msg:"OT-LAB Possible port scan against corporate LAN"; flags:S; threshold: type both, track by_src, count 15, seconds 10; classtype:attempted-recon; sid:1000021; rev:1;)
+alert tcp any any -> 10.0.40.0/24 any (msg:"OT-LAB Possible port scan against OT zone"; flags:S; threshold: type both, track by_src, count 10, seconds 10; classtype:attempted-recon; sid:1000022; rev:1;)
+alert tcp any any -> 10.0.50.0/24 any (msg:"OT-LAB Possible port scan against management zone"; flags:S; threshold: type both, track by_src, count 15, seconds 10; classtype:attempted-recon; sid:1000023; rev:1;)
+
+# SSH brute force against the DMZ jump host
+alert tcp any any -> 10.0.20.10 22 (msg:"OT-LAB SSH brute-force against DMZ jump host"; flags:S; threshold: type both, track by_src, count 5, seconds 60; classtype:attempted-recon; sid:1000030; rev:1;)
+alert tcp any any -> 10.0.30.10 22 (msg:"OT-LAB SSH brute-force against corporate workstation"; flags:S; threshold: type both, track by_src, count 5, seconds 60; classtype:attempted-recon; sid:1000031; rev:1;)

@@ -21,11 +21,12 @@ The Docker firewall is the runtime enforcement point. `configs/fortigate/fortiga
 
 | Zone | Network | Subnet | Hosts |
 | --- | --- | --- | --- |
-| External | `external_net` | `10.0.10.0/24` | `attacker` `10.0.10.10`, Suricata sensor `10.0.10.20` |
-| Industrial DMZ | `dmz_net` | `10.0.20.0/24` | `hmi` jump host `10.0.20.10`, Suricata sensor `10.0.20.20` |
-| Corporate IT | `corp_net` | `10.0.30.0/24` | `corp-router` `10.0.30.2`, `corp-ws` `10.0.30.10`, Suricata sensor `10.0.30.20` |
-| OT / ICS | `ot_net` | `10.0.40.0/24` | `plc` `10.0.40.10`, Suricata sensor `10.0.40.20` (isolated by firewall policy, not Docker `internal`) |
-| Management | `mgmt_net` | `10.0.50.0/24` | `suricata` `10.0.50.10`, `syslog` `10.0.50.20` |
+| External | `external_net` | `10.0.10.0/24` | `attacker` `10.0.10.10` |
+| Industrial DMZ | `dmz_net` | `10.0.20.0/24` | `hmi` jump host `10.0.20.10` |
+| Corporate IT | `corp_net` | `10.0.30.0/24` | `corp-router` `10.0.30.2`, `corp-ws` `10.0.30.10` |
+| OT / ICS | `ot_net` | `10.0.40.0/24` | `plc` `10.0.40.10` (isolated by firewall policy) |
+| Management | `mgmt_net` | `10.0.50.0/24` | `syslog` `10.0.50.20` |
+| IDS tap | shares `fw-core` netns | — | `suricata` captures on every firewall zone interface |
 
 `fw-core` is the gateway on every zone: `10.0.10.1`, `10.0.20.1`, `10.0.30.1`, `10.0.40.1`, `10.0.50.1`.
 
@@ -49,21 +50,22 @@ flowchart LR
     end
 
     subgraph MGMT["mgmt_net 10.0.50.0/24"]
-        IDS["suricata<br/>10.0.50.10"]
         LOG["syslog<br/>10.0.50.20"]
     end
 
     FW["fw-core<br/>FRR OSPF + nftables<br/>.1 on each zone"]
+    IDS["suricata<br/>network_mode: service:fw-core"]
 
     ATK --- FW
     HMI --- FW
     WS --- FW
     RTR --- FW
     PLC --- FW
-    IDS --- FW
     LOG --- FW
-    RTR <-. OSPF area 0 .-> FW
+    IDS -.->|tap| FW
+    RTR <-. OSPF unicast NBMA .-> FW
 ```
+
 
 ### Traffic flow
 
@@ -92,7 +94,9 @@ flowchart TB
 | OT `10.0.40.0/24` | Any other zone | Deny + log | PLC does not initiate enterprise sessions |
 | Any other cross-zone flow | Any | Deny + log | Forward chain policy is drop |
 
-OSPF runs only on `corp_net`. `fw-core` (`10.255.0.1`) and `corp-router` (`10.255.30.2`) form an area 0 adjacency. OT, DMZ, external, and management networks are not advertised into that IGP.
+OSPF runs only on `corp_net`. `fw-core` (`10.255.0.1`) and `corp-router` (`10.255.30.2`) form an area 0 adjacency using **non-broadcast + unicast neighbors** so hellos work on Docker Desktop / Colima bridges where multicast `224.0.0.5` is unreliable. OT, DMZ, external, and management networks are not advertised into that IGP.
+
+Suricata runs with `network_mode: service:fw-core`, so it taps the firewall’s interfaces and sees attack traffic even when the forward path is dropped. Firewall drops set `meta nftrace` (plus a LOG prefix) and a userspace `nft monitor trace` writer appends them to `logs/firewall-drops.log` — this works inside Docker on macOS/Colima and Linux without depending on NFLOG or host `kmsg`.
 
 ## Quickstart
 
@@ -123,8 +127,8 @@ make down
 
 Inspect runtime evidence under `logs/`:
 
-- `logs/firewall-drops.log` — nftables drop prefixes
-- `logs/suricata-fast.log` and `logs/eve.json` — IDS alerts
+- `logs/firewall-drops.log` — nftables drops via nftrace / `nft monitor trace`
+- `logs/suricata-fast.log` and `logs/eve.json` — IDS alerts from the fw-core tap
 - `logs/syslog.log` — centralized collector
 
 ## Attack simulation

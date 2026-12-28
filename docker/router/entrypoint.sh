@@ -18,6 +18,8 @@ if [ -z "$IFACE" ]; then
     exit 1
 fi
 
+ip link set "$IFACE" multicast on 2>/dev/null || true
+
 sed "s/interface eth0/interface ${IFACE}/g" /etc/frr/frr.conf.template > /etc/frr/frr.conf
 chown frr:frr /etc/frr/frr.conf
 chmod 0640 /etc/frr/frr.conf

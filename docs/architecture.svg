@@ -95,12 +95,12 @@
   <text x="74" y="674" font-family="IBM Plex Sans, Segoe UI, Helvetica, Arial, sans-serif" font-size="18" font-weight="700" fill="#1b2833">mgmt_net  ·  10.0.50.0/24</text>
   <rect x="74" y="692" width="250" height="58" rx="8" fill="#ffffff" stroke="#cfc0e0"/>
   <text x="88" y="716" font-family="IBM Plex Sans, Segoe UI, Helvetica, Arial, sans-serif" font-size="14" font-weight="700" fill="#1b2833">suricata</text>
-  <text x="88" y="736" font-family="IBM Plex Sans, Segoe UI, Helvetica, Arial, sans-serif" font-size="12" fill="#52606d">10.0.50.10  ·  IDS on all zones</text>
+  <text x="88" y="736" font-family="IBM Plex Sans, Segoe UI, Helvetica, Arial, sans-serif" font-size="12" fill="#52606d">IDS tap on fw-core netns</text>
   <rect x="344" y="692" width="250" height="58" rx="8" fill="#ffffff" stroke="#cfc0e0"/>
   <text x="358" y="716" font-family="IBM Plex Sans, Segoe UI, Helvetica, Arial, sans-serif" font-size="14" font-weight="700" fill="#1b2833">syslog</text>
   <text x="358" y="736" font-family="IBM Plex Sans, Segoe UI, Helvetica, Arial, sans-serif" font-size="12" fill="#52606d">10.0.50.20  ·  UDP/TCP 514</text>
-  <text x="620" y="716" font-family="IBM Plex Sans, Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#1b2833">Suricata is multi-homed onto every lab subnet so Modbus,</text>
-  <text x="620" y="736" font-family="IBM Plex Sans, Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#1b2833">scan, and SSH detections see the original zone traffic.</text>
+  <text x="620" y="716" font-family="IBM Plex Sans, Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#1b2833">Suricata shares the fw-core network namespace so Modbus,</text>
+  <text x="620" y="736" font-family="IBM Plex Sans, Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#1b2833">scan, and SSH detections see traffic on every zone interface.</text>
 
   <!-- connectors -->
   <line x1="306" y1="200" x2="430" y2="250" stroke="#b42318" stroke-width="2.5" marker-end="url(#arrowBlock)"/>

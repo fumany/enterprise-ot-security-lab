@@ -43,3 +43,23 @@ def test_lab_running_rejects_command_failure(monkeypatch):
     result = subprocess.CompletedProcess([], 1, "fw-core plc hmi corp-ws attacker", "error")
     monkeypatch.setattr(audit, "_run", lambda *args, **kwargs: result)
     assert not audit.lab_running()
+
+
+def test_gateway_check_requires_successful_ping(monkeypatch):
+    failed = subprocess.CompletedProcess([], 1, "", "ping failed")
+    monkeypatch.setattr(audit, "_compose_exec", lambda *args, **kwargs: failed)
+    assert not audit._gateway_reachable("hmi", "10.0.20.1")
+
+
+def test_gateway_check_accepts_successful_ping(monkeypatch):
+    ok = subprocess.CompletedProcess([], 0, "1 packets received", "")
+    monkeypatch.setattr(audit, "_compose_exec", lambda *args, **kwargs: ok)
+    assert audit._gateway_reachable("hmi", "10.0.20.1")
+
+
+def test_gateway_check_treats_timeout_as_unreachable(monkeypatch):
+    def timeout(*args, **kwargs):
+        raise subprocess.TimeoutExpired("docker", 10)
+
+    monkeypatch.setattr(audit, "_compose_exec", timeout)
+    assert not audit._gateway_reachable("syslog", "10.0.50.1")

@@ -34,15 +34,42 @@ def show_tail(path: Path, lines: int = 12) -> None:
         print(line)
 
 
-def wait_for_log_signal(path: Path, needles: list[str], timeout: float = 20.0) -> bool:
+def log_size(path: Path) -> int:
+    """Byte offset of the current end of a log, or 0 if it does not exist yet."""
+    try:
+        return path.stat().st_size
+    except OSError:
+        return 0
+
+
+def new_log_text(path: Path, start: int) -> str:
+    """Return log content written after ``start`` bytes.
+
+    A shorter file means the log was rotated or truncated, so the whole file is new.
+    """
+    if not path.exists():
+        return ""
+    data = path.read_bytes()
+    if len(data) < start:
+        start = 0
+    return data[start:].decode("utf-8", "replace")
+
+
+def wait_for_new_log_signal(
+    path: Path,
+    start: int,
+    needles: list[str],
+    timeout: float = 20.0,
+) -> bool:
+    """True when content written after ``start`` contains one of ``needles``."""
     deadline = time.time() + timeout
-    while time.time() < deadline:
-        if path.exists():
-            text = path.read_text(encoding="utf-8", errors="replace")
-            if any(needle in text for needle in needles):
-                return True
+    while True:
+        text = new_log_text(path, start)
+        if any(needle in text for needle in needles):
+            return True
+        if time.time() >= deadline:
+            return False
         time.sleep(1)
-    return False
 
 
 def main() -> int:
@@ -52,6 +79,13 @@ def main() -> int:
     if not needed.issubset(running):
         print("lab is not fully running; execute `make up` first", file=sys.stderr)
         return 1
+
+    drops = LOGS / "firewall-drops.log"
+    fast = LOGS / "suricata-fast.log"
+    # Boot writes NFT-READY, and earlier runs leave OT-LAB alerts. Only lines
+    # appended after this snapshot count as evidence from this simulation.
+    drops_start = log_size(drops)
+    fast_start = log_size(fast)
 
     print("\n[1/4] external reconnaissance against DMZ, corp, OT, and mgmt")
     scan = compose_exec(
@@ -103,24 +137,32 @@ def main() -> int:
     print((brute.stdout or brute.stderr).strip())
 
     print("\n[4/4] wait for IDS / firewall log flush")
-    drops = LOGS / "firewall-drops.log"
-    fast = LOGS / "suricata-fast.log"
-    drops_ok = wait_for_log_signal(drops, ["NFT-DROP", "NFT-READY"], timeout=15)
-    fast_ok = wait_for_log_signal(
+    drops_ok = wait_for_new_log_signal(drops, drops_start, ["NFT-DROP-"], timeout=15)
+    fast_ok = wait_for_new_log_signal(
         fast,
+        fast_start,
         ["OT-LAB", "Unauthorized Modbus", "port scan", "SSH brute"],
         timeout=20,
     )
     if not drops_ok:
-        print("warning: firewall-drops.log has no drop/ready markers yet", file=sys.stderr)
+        print(
+            "error: firewall-drops.log gained no NFT-DROP lines during this simulation",
+            file=sys.stderr,
+        )
     if not fast_ok:
-        print("warning: suricata-fast.log has no OT-LAB alerts yet", file=sys.stderr)
+        print(
+            "error: suricata-fast.log gained no OT-LAB alerts during this simulation",
+            file=sys.stderr,
+        )
 
     show_tail(fast)
     show_tail(drops)
     show_tail(LOGS / "syslog.log")
-    print("\nAttack simulation complete. Inspect ./logs for full output.")
-    return 0 if drops_ok else 1
+    if drops_ok and fast_ok:
+        print("\nAttack simulation complete. New drop and alert lines were recorded in ./logs.")
+        return 0
+    print("\nAttack simulation incomplete. Inspect ./logs for what was recorded.", file=sys.stderr)
+    return 1
 
 
 if __name__ == "__main__":

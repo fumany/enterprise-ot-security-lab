@@ -143,7 +143,7 @@ The simulator:
 - Attempts a Modbus write from `corp-ws` to the PLC
 - Generates repeated SSH connections from `corp-ws` to the DMZ jump host
 
-Those actions should fail at the firewall or succeed only as monitored jump-host traffic. Suricata rules in `configs/suricata/local.rules` cover unauthorized Modbus, cross-zone scans, and SSH brute force.
+Those actions should fail at the firewall or succeed only as monitored jump-host traffic. Suricata rules in `configs/suricata/local.rules` cover unauthorized Modbus, cross-zone scans, and SSH brute force. The command exits successfully only when this run appends new `NFT-DROP` lines to `logs/firewall-drops.log` and new `OT-LAB` alerts to `logs/suricata-fast.log`. Earlier boot markers and alerts do not count.
 
 Manual checks:
 

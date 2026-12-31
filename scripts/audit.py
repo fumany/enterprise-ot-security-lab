@@ -399,6 +399,15 @@ def _tcp_connect(service: str, host: str, port: int, timeout: float = 3.0) -> bo
     return {"PROBE_CONNECTED": True, "PROBE_BLOCKED": False}.get(result.stdout.strip())
 
 
+def _gateway_reachable(service: str, gateway: str) -> bool:
+    """Require a successful ICMP echo. A UDP send cannot prove the gateway answered."""
+    try:
+        ping = _compose_exec(service, ["ping", "-c", "1", "-W", "2", gateway], timeout=10)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return ping.returncode == 0
+
+
 def lab_running() -> bool:
     if not shutil.which("docker"):
         return False
@@ -433,6 +442,12 @@ def run_live() -> Report:
         ospf_detail = (ospf.stdout or ospf.stderr).strip() or ospf_detail
         if ospf.returncode == 0 and "Full" in ospf.stdout:
             ospf_ok = True
+            neighbor_rows = [
+                line.strip()
+                for line in ospf.stdout.splitlines()
+                if "Full" in line
+            ]
+            ospf_detail = " | ".join(neighbor_rows) or ospf_detail
             break
         time.sleep(2)
     report.add(
@@ -453,25 +468,7 @@ def run_live() -> Report:
     ]
     failed_pings = []
     for service, gateway in reachability:
-        # Prefer ping when present; otherwise prove on-link reachability with UDP.
-        ping = _compose_exec(service, ["ping", "-c", "1", "-W", "2", gateway], timeout=10)
-        if ping.returncode == 0:
-            continue
-        probe = _compose_exec(
-            service,
-            [
-                "python3",
-                "-c",
-                (
-                    "import socket,sys\n"
-                    f"s=socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.settimeout(2)\n"
-                    f"s.sendto(b'lab-probe', ({gateway!r}, 9))\n"
-                    "sys.exit(0)\n"
-                ),
-            ],
-            timeout=10,
-        )
-        if probe.returncode != 0:
+        if not _gateway_reachable(service, gateway):
             failed_pings.append(f"{service}->{gateway}")
     report.add(
         Finding(
